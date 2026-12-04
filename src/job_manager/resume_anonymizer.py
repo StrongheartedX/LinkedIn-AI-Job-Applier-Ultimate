@@ -3,6 +3,10 @@
 import re
 from typing import Any, Dict
 
+from presidio_analyzer import Pattern, PatternRecognizer
+from presidio_anonymizer import AnonymizerEngine
+from presidio_anonymizer.entities import OperatorConfig
+
 from config.constants import DUMMY_PERSONAL_INFO_FEMALE, DUMMY_PERSONAL_INFO_MALE
 
 # Placeholder used in the structured resume for missing values
@@ -17,13 +21,12 @@ def profile_username(url: str, key: str) -> str | None:
     return match.group(1) if match else None
 
 
-def replace_profile_url(text: str, key: str, username: str, new_url: str) -> str:
-    """Replace profile URLs of the given user, keeping repo paths and trailing punctuation"""
-    pattern = (
+def profile_url_pattern(key: str, username: str) -> str:
+    """Match a profile URL prefix while keeping repo paths and trailing punctuation"""
+    return (
         rf"(?:https?://)?(?:www\.)?{re.escape(PROFILE_URL_BASES[key])}"
         rf"{re.escape(username)}(?![\w%-])"
     )
-    return re.sub(pattern, new_url, text, flags=re.IGNORECASE)
 
 
 class ResumeAnonymizer:
@@ -51,44 +54,50 @@ class ResumeAnonymizer:
                 self.resume_anonymized["personal_information"][key] = value
 
     def anonymize_text(self, input_text: str) -> str:
-        """If some key words are found in resume text - anonymize them"""
+        """Replace known personal details in resume text using Presidio"""
         gender = self.resume_anonymized["personal_information"].get("gender")
-        output_text = input_text
-        if gender.lower() == "female":
-            dummy_pesonal_info = DUMMY_PERSONAL_INFO_FEMALE
-        else:
-            dummy_pesonal_info = DUMMY_PERSONAL_INFO_MALE
-        for key, value in dummy_pesonal_info.items():
-            # anonymize the github/linkedin username
-            if key in PROFILE_URL_BASES:
-                real_url = self.real_value(key)
-                username = profile_username(real_url, key) if real_url else None
-                if username:
-                    output_text = replace_profile_url(output_text, key, username, value)
-            elif key in ["last_name_2"]:
+        dummy_info = (
+            DUMMY_PERSONAL_INFO_FEMALE if gender.lower() == "female" else DUMMY_PERSONAL_INFO_MALE
+        )
+        results = []
+        operators = {}
+        for key, replacement in dummy_info.items():
+            real_value = self.real_value(key)
+            if not real_value or key == "last_name_2":
                 continue
+
+            flags = 0
+            if key in PROFILE_URL_BASES:
+                username = profile_username(real_value, key)
+                if not username:
+                    continue
+                pattern = profile_url_pattern(key, username)
+                flags = re.IGNORECASE
+            elif "github" in real_value:
+                continue
+            elif key == "phone":
+                phone = "".join(real_value.split())
+                if not phone:
+                    continue
+                pattern = r"\s*".join(re.escape(character) for character in phone)
             else:
-                value_to_replace = self.real_value(key)
-                if not value_to_replace:
-                    continue
-                if "github" in value_to_replace:
-                    continue
-                if key in ["phone", "phone_code"]:
-                    # Allow for optional spaces in phone numbers when replacing
-                    # Remove all spaces from both the value_to_replace and input_ for matching, but preserve formatting in replacement
-                    # Build a regex that matches the phone number with optional spaces between digits
-                    phone_digits = re.sub(r"\s+", "", value_to_replace)
-                    if phone_digits:
-                        # Build regex: allow any number of spaces between digits
-                        phone_pattern = r"".join([re.escape(d) + r"\s*" for d in phone_digits])
-                        # Remove trailing \s* for the last digit
-                        if phone_pattern.endswith(r"\s*"):
-                            phone_pattern = phone_pattern[:-3]
-                        output_text = re.sub(phone_pattern, value, output_text)
-                else:
-                    value_to_replace_escaped = re.escape(value_to_replace)
-                    output_text = re.sub(rf"\b{value_to_replace_escaped}\b", value, output_text)
-        return output_text
+                pattern = rf"\b{re.escape(real_value)}\b"
+
+            recognizer = PatternRecognizer(
+                supported_entity=key,
+                patterns=[Pattern(name=key, regex=pattern, score=1.0)],
+                global_regex_flags=flags,
+            )
+            results.extend(recognizer.analyze(input_text, entities=[key]))
+            operators[key] = OperatorConfig("replace", {"new_value": replacement})
+
+        anonymized = AnonymizerEngine().anonymize(
+            text=input_text,
+            analyzer_results=results,
+            operators=operators,
+            merge_entities_with_spaces=False,
+        )
+        return anonymized.text
 
     def deanonymize_text(self, input_text: str) -> str:
         """Deanonymize the personal information in the input_text"""
@@ -103,11 +112,11 @@ class ResumeAnonymizer:
                 real_url = self.real_value(key)
                 username = profile_username(real_url, key) if real_url else None
                 if username:
-                    output_text = replace_profile_url(
-                        output_text,
-                        key,
-                        profile_username(value_to_replace, key),
+                    output_text = re.sub(
+                        profile_url_pattern(key, profile_username(value_to_replace, key)),
                         f"https://{PROFILE_URL_BASES[key]}{username}",
+                        output_text,
+                        flags=re.IGNORECASE,
                     )
             else:
                 if "github" in value_to_replace or "linkedin" in value_to_replace:

@@ -73,7 +73,7 @@ This project enhances the original codebase with several powerful new features:
 
 *   **🌐 Multi-Platform Support:** Applies to jobs on **LinkedIn** and **Indeed**. Switch between platforms with a single `JOB_SITE` setting in `config/app_config.py`.
 *   **🌐 Universal Job Application:** Applies to **ALL** job vacancies on LinkedIn (not just Easy Apply) thanks to the [browser-use](https://github.com/browser-use/browser-use) library.
-*   **🔒 Data Anonymization:** Protects your privacy by replacing personal data with mock information before sending it to the LLM provider, ensuring your sensitive information remains secure.
+*   **🔒 Data Anonymization:** Uses Microsoft Presidio locally to match personal details from your structured resume and replace them with mock values in resume text before sending it to the large language model (LLM) provider. [Microsoft Presidio](https://microsoft.github.io/presidio/analyzer/)
     *   *Note: Auto resume parsing and applying of Non-Easy Apply vacancies don't use anonymization. Additionally, country, city, and birth date are not anonymized to maintain the quality of LLM responses.*
 *   **🎯 Improved Intelligent Resume Generation:** Uses AI to tailor every generated resume to the current vacancy for maximum match, adapting skills, experience, projects and achivements to the job description.
 *   **🎭 Patchright Integration:** Now uses [Patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright) (a patched build of Playwright) instead of Selenium/Playwright for faster, more reliable and undetectable browser automation. Patchright patches Chromium's automation detection signals to bypass Cloudflare and other bot-detection systems.

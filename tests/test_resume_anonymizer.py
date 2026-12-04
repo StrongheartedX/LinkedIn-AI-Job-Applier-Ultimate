@@ -722,21 +722,24 @@ class TestEdgeCases:
         assert result == text
 
     def test_multiple_occurrences_same_value(self):
-        """Test anonymizing text with multiple occurrences of same value"""
+        """Replace adjacent full names and a standalone first name"""
         resume_structured = {
             "personal_information": {
                 "name": "John Doe",
+                "first_name": "John",
+                "last_name": "Doe",
                 "gender": "male",
             },
         }
 
-        text = "John Doe is a developer. John Doe lives in NYC."
+        text = "John Doe John Doe. Contact John."
         anonymizer = ResumeAnonymizer(resume_structured)
         result = anonymizer.anonymize_text(text)
 
-        # All occurrences should be replaced
-        assert "John Doe" not in result
-        assert result.count(DUMMY_PERSONAL_INFO_MALE["name"]) == 2
+        dummy_name = DUMMY_PERSONAL_INFO_MALE["name"]
+        dummy_first_name = DUMMY_PERSONAL_INFO_MALE["first_name"]
+        assert result == f"{dummy_name} {dummy_name}. Contact {dummy_first_name}."
+        assert anonymizer.deanonymize_text(result) == text
 
     def test_gender_default_to_male(self):
         """Test that gender defaults to male when not 'female'"""
